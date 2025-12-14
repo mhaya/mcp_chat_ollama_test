@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP + Ollama チャットボット</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        .chat-container {
+            background-color: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .chat-messages {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin-bottom: 20px;
+            background-color: #fafafa;
+            border-radius: 5px;
+        }
+        
+        .message {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        
+        .user-message {
+            background-color: #007bff;
+            color: white;
+            text-align: right;
+        }
+        
+        .bot-message {
+            background-color: #e9ecef;
+            color: #333;
+        }
+        
+        .calculation-result {
+            background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);
+            color: #155724;
+            border: 2px solid #28a745;
+            padding: 12px;
+            border-radius: 8px;
+            margin: 8px 0;
+            font-family: 'Courier New', monospace;
+            box-shadow: 0 2px 4px rgba(40, 167, 69, 0.2);
+            white-space: pre-line;
+        }
+        
+        .calculation-result::before {
+            content: "🔧 ";
+            font-size: 14px;
+        }
+        
+        .input-container {
+            display: flex;
+            gap: 10px;
+        }
+        
+        #messageInput {
+            flex-grow: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        
+        #sendButton {
+            padding: 10px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        #sendButton:hover {
+            background-color: #0056b3;
+        }
+        
+        .status {
+            text-align: center;
+            padding: 10px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+        }
+        
+        .status.connected {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        
+        .status.disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        
+        #initButton {
+            background-color: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-bottom: 20px;
+        }
+        
+        .debug-container {
+            margin-top: 20px;
+            background-color: #f8f9fa;
+            border: 2px solid #6c757d;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .debug-header {
+            background-color: #6c757d;
+            color: white;
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .debug-content {
+            max-height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            background-color: #343a40;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        
+        .debug-log-entry {
+            margin-bottom: 5px;
+            padding: 3px 5px;
+            border-radius: 3px;
+        }
+        
+        .debug-log-entry.SYSTEM {
+            background-color: rgba(40, 167, 69, 0.2);
+            border-left: 3px solid #28a745;
+        }
+        
+        .debug-log-entry.MCP {
+            background-color: rgba(0, 123, 255, 0.2);
+            border-left: 3px solid #007bff;
+        }
+        
+        .debug-log-entry.OLLAMA {
+            background-color: rgba(255, 193, 7, 0.2);
+            border-left: 3px solid #ffc107;
+        }
+        
+        .debug-timestamp {
+            color: #6c757d;
+            font-size: 11px;
+        }
+        
+        .debug-category {
+            font-weight: bold;
+            margin-right: 5px;
+        }
+        
+        .debug-toggle {
+            background-color: #17a2b8;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .debug-toggle.active {
+            background-color: #dc3545;
+        }
+        
+        .debug-clear {
+            background-color: #6c757d;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <h1>MCP + Ollama チャットボット</h1>
+        
+        <div id="status" class="status disconnected">
+            MCP接続: 未接続
+        </div>
+        
+        <button id="initButton" onclick="initConnection()">MCPサーバを起動</button>
+        <button id="statusButton" onclick="checkStatus()" style="display: none; margin-left: 10px;">MCP状態確認</button>
+        <button id="ollamaButton" onclick="checkOllamaStatus()" style="margin-left: 10px;">Ollama状態確認</button>
+        <button id="systemButton" onclick="checkSystemStatus()" style="margin-left: 10px;">システム状態</button>
+        <button id="debugShowButton" onclick="toggleDebugUI()" style="margin-left: 10px; background-color: #6c757d;">🔧 デバッグ</button>
+        
+        <div class="chat-messages" id="chatMessages">
+            <div class="message bot-message">
+                🤖 こんにちは！MCPツールを使った足し算チャットボットです。<br><br>
+                
+                <strong>📝 使い方:</strong><br>
+                • "3 + 5を計算して" → 自動で足し算を実行<br>
+                • "10.5 + 2.3は?" → 小数の計算もOK<br>
+                • 計算以外の質問も気軽にどうぞ！<br><br>
+                
+                <strong>⚙️ システム:</strong><br>
+                • MCPツール: HTTP通信で高速計算<br>
+                • Ollama AI: 60秒タイムアウト、2回自動リトライ<br>
+                • デバッグ機能: 🔧ボタンで通信ログ確認可能<br><br>
+                
+                <em>💡 MCPプロトコルを使用して正確な計算を行います</em>
+            </div>
+        </div>
+        
+        <div class="input-container">
+            <input type="text" id="messageInput" placeholder="メッセージを入力..." 
+                   onkeypress="handleKeyPress(event)">
+            <button id="sendButton" onclick="sendMessage()">送信</button>
+        </div>
+        
+        <!-- デバッグ領域 -->
+        <div class="debug-container" id="debugContainer" style="display: none;">
+            <div class="debug-header">
+                <div>
+                    <span>🔧 リアルタイム通信ログ</span>
+                    <small style="margin-left: 10px; opacity: 0.8;">MCP・Ollama・システムの通信内容</small>
+                </div>
+                <div>
+                    <button class="debug-toggle" id="debugToggle" onclick="toggleDebugMode()">デバッグ開始</button>
+                    <button class="debug-clear" onclick="clearDebugLog()">ログクリア</button>
+                </div>
+            </div>
+            <div class="debug-content" id="debugContent">
+                <div style="color: #6c757d; text-align: center; padding: 20px;">
+                    デバッグモードが無効です。「デバッグ開始」ボタンを押してログを開始してください。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script>
+        let mcpConnected = false;
+        let debugMode = false;
+        let socket = null;
+
+        function initConnection() {
+            const initButton = document.getElementById('initButton');
+            const statusButton = document.getElementById('statusButton');
+            const status = document.getElementById('status');
+            
+            initButton.textContent = '起動中...';
+            initButton.disabled = true;
+            
+            fetch('/init')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        status.textContent = `MCP接続: HTTPサーバ起動済み (${data.server_url}) PID:${data.process_id}`;
+                        status.className = 'status connected';
+                        mcpConnected = true;
+                        initButton.style.display = 'none';
+                        statusButton.style.display = 'inline-block';
+                        
+                        // 成功時にチャットにメッセージを追加
+                        addMessage('MCPサーバが正常に起動しました。足し算の計算ができます！', false);
+                    } else {
+                        const errorMsg = data.error || '不明なエラー';
+                        status.textContent = 'MCP接続: 起動失敗';
+                        status.className = 'status disconnected';
+                        initButton.textContent = 'MCPサーバを起動';
+                        initButton.disabled = false;
+                        
+                        // エラー詳細をチャットに表示
+                        addMessage(`MCPサーバの起動に失敗しました: ${errorMsg}`, false);
+                    }
+                })
+                .catch(error => {
+                    console.error('接続エラー:', error);
+                    status.textContent = 'MCP接続: エラー';
+                    status.className = 'status disconnected';
+                    initButton.textContent = 'MCPサーバを起動';
+                    initButton.disabled = false;
+                });
+        }
+
+        function checkStatus() {
+            fetch('/status')
+                .then(response => response.json())
+                .then(data => {
+                    const status = document.getElementById('status');
+                    if (data.connected) {
+                        status.textContent = `MCP接続: 正常稼働中 (${data.tools_count}個のツール)`;
+                        status.className = 'status connected';
+                        mcpConnected = true;
+                    } else {
+                        status.textContent = 'MCP接続: 切断されています - ' + (data.error || '');
+                        status.className = 'status disconnected';
+                        mcpConnected = false;
+                    }
+                })
+                .catch(error => {
+                    console.error('状態確認エラー:', error);
+                    document.getElementById('status').textContent = 'MCP接続: 状態確認失敗';
+                });
+        }
+
+        function checkOllamaStatus() {
+            fetch('/ollama-status')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.connected) {
+                        const modelInfo = `使用モデル: ${data.selected_model} (${data.total_models}個利用可能)`;
+                        addMessage(`Ollama状態: 正常稼働中\n${modelInfo}`, false);
+                    } else {
+                        addMessage(`Ollama状態: 接続失敗 - ${data.error || '不明なエラー'}`, false);
+                    }
+                })
+                .catch(error => {
+                    console.error('Ollama状態確認エラー:', error);
+                    addMessage('Ollama状態: 確認失敗', false);
+                });
+        }
+
+        function checkSystemStatus() {
+            fetch('/system-status')
+                .then(response => response.json())
+                .then(data => {
+                    let statusMsg = '=== システム状態 ===\n';
+                    
+                    // MCP状態
+                    if (data.mcp.connected) {
+                        statusMsg += `✓ MCP: 正常稼働中 (${data.mcp.tools_count || 0}個のツール)\n`;
+                    } else {
+                        statusMsg += '✗ MCP: 未接続\n';
+                    }
+                    
+                    // Ollama状態
+                    if (data.ollama.connected) {
+                        statusMsg += `✓ Ollama: 正常稼働中\n`;
+                        statusMsg += `  モデル: ${data.ollama.selected_model}\n`;
+                        statusMsg += `  利用可能: ${data.ollama.total_models}個\n`;
+                    } else {
+                        statusMsg += `✗ Ollama: ${data.ollama.error}\n`;
+                    }
+                    
+                    addMessage(statusMsg, false);
+                })
+                .catch(error => {
+                    console.error('システム状態確認エラー:', error);
+                    addMessage('システム状態: 確認失敗', false);
+                });
+        }
+
+        function addMessage(message, isUser = false, calculation = null) {
+            const chatMessages = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isUser ? 'user-message' : 'bot-message'}`;
+            
+            let content = message;
+            if (calculation && !isUser) {
+                content = `<div class="calculation-result">計算: ${calculation}</div>${content}`;
+            }
+            
+            messageDiv.innerHTML = content;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (!message) return;
+            
+            addMessage(message, true);
+            input.value = '';
+            
+            // ローディング表示
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'message bot-message';
+            loadingDiv.innerHTML = '考え中...';
+            loadingDiv.id = 'loading';
+            document.getElementById('chatMessages').appendChild(loadingDiv);
+            
+            fetch('/chat', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ message: message })
+            })
+            .then(response => response.json())
+            .then(data => {
+                // ローディング表示を削除
+                const loading = document.getElementById('loading');
+                if (loading) loading.remove();
+                
+                if (data.success) {
+                    // 計算が検出された場合は特別な表示
+                    if (data.calculation_detected && data.calculation) {
+                        addMessage(data.response, false, data.calculation);
+                        
+                        // 計算成功の視覚的フィードバック
+                        const statusDiv = document.getElementById('status');
+                        const originalText = statusDiv.textContent;
+                        statusDiv.textContent = '🧮 計算完了！';
+                        statusDiv.className = 'status connected';
+                        
+                        setTimeout(() => {
+                            statusDiv.textContent = originalText;
+                        }, 2000);
+                    } else {
+                        addMessage(data.response, false);
+                    }
+                } else {
+                    addMessage('❌ エラーが発生しました: ' + data.error, false);
+                }
+            })
+            .catch(error => {
+                const loading = document.getElementById('loading');
+                if (loading) loading.remove();
+                console.error('送信エラー:', error);
+                addMessage('通信エラーが発生しました', false);
+            });
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        // デバッグ機能
+        function toggleDebugUI() {
+            const container = document.getElementById('debugContainer');
+            const button = document.getElementById('debugShowButton');
+            
+            if (container.style.display === 'none') {
+                container.style.display = 'block';
+                button.textContent = '🔧 デバッグ 非表示';
+                button.style.backgroundColor = '#dc3545';
+                
+                // WebSocket接続を初期化
+                initWebSocket();
+            } else {
+                container.style.display = 'none';
+                button.textContent = '🔧 デバッグ';
+                button.style.backgroundColor = '#6c757d';
+                
+                // WebSocket接続を切断
+                if (socket) {
+                    socket.disconnect();
+                    socket = null;
+                }
+            }
+        }
+
+        function initWebSocket() {
+            if (!socket) {
+                socket = io();
+                
+                socket.on('connect', function() {
+                    addDebugLog('SYSTEM', 'WebSocket接続完了', {client_id: socket.id});
+                });
+                
+                socket.on('debug_log', function(data) {
+                    addDebugLog(data.category, data.message, data.data, data.timestamp);
+                });
+                
+                socket.on('disconnect', function() {
+                    addDebugLog('SYSTEM', 'WebSocket接続切断');
+                });
+            }
+        }
+
+        function toggleDebugMode() {
+            debugMode = !debugMode;
+            const button = document.getElementById('debugToggle');
+            const content = document.getElementById('debugContent');
+            
+            // サーバーにデバッグモード変更を通知
+            fetch('/debug-mode', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ enabled: debugMode })
+            });
+            
+            if (debugMode) {
+                button.textContent = 'デバッグ停止';
+                button.classList.add('active');
+                content.innerHTML = '<div style="color: #28a745; text-align: center; padding: 10px;">✅ デバッグモード有効 - 通信ログを監視中...</div>';
+            } else {
+                button.textContent = 'デバッグ開始';
+                button.classList.remove('active');
+                content.innerHTML = '<div style="color: #6c757d; text-align: center; padding: 20px;">デバッグモードが無効です。「デバッグ開始」ボタンを押してログを開始してください。</div>';
+            }
+        }
+
+        function clearDebugLog() {
+            const content = document.getElementById('debugContent');
+            if (debugMode) {
+                content.innerHTML = '<div style="color: #28a745; text-align: center; padding: 10px;">✅ ログクリア完了 - 新しいログを監視中...</div>';
+            } else {
+                content.innerHTML = '<div style="color: #6c757d; text-align: center; padding: 20px;">デバッグモードが無効です。「デバッグ開始」ボタンを押してログを開始してください。</div>';
+            }
+        }
+
+        function addDebugLog(category, message, data = null, timestamp = null) {
+            if (!debugMode) return;
+            
+            const content = document.getElementById('debugContent');
+            const logEntry = document.createElement('div');
+            logEntry.className = `debug-log-entry ${category}`;
+            
+            const time = timestamp || new Date().toLocaleTimeString('ja-JP', {hour12: false, fractionalSecondDigits: 3});
+            
+            let html = `
+                <div>
+                    <span class="debug-timestamp">[${time}]</span>
+                    <span class="debug-category ${category}">${category}:</span>
+                    <span>${message}</span>
+                </div>
+            `;
+            
+            if (data) {
+                html += `<div style="margin-left: 20px; color: #adb5bd; font-size: 11px;">${JSON.stringify(data, null, 2)}</div>`;
+            }
+            
+            logEntry.innerHTML = html;
+            content.appendChild(logEntry);
+            
+            // 自動スクロール
+            content.scrollTop = content.scrollHeight;
+            
+            // ログエントリ数を制限（最新100件のみ保持）
+            const entries = content.querySelectorAll('.debug-log-entry');
+            if (entries.length > 100) {
+                entries[0].remove();
+            }
+        }
+    </script>
+</body>
+</html>
